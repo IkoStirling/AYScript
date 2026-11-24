@@ -94,7 +94,9 @@ if(TARGET AYResource_Tests)
     target_link_libraries(AYResource_Tests PRIVATE AYScript)
     target_compile_definitions(AYResource_Tests PRIVATE AY_RESOURCE_TEST_SCRIPT=1)
 endif()
-add_subdirectory(unittest)
+if(NOT DEFINED BUILD_TESTING OR BUILD_TESTING)
+    add_subdirectory(unittest)
+endif()
 
 message(STATUS "AYScript v0.2.0 (Logia case-based regression + S4.1 signal/connect/disconnect) — see ${CMAKE_CURRENT_SOURCE_DIR}/design.md")
 
