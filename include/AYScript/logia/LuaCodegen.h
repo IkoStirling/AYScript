@@ -12,6 +12,7 @@
 #include "AYScript/logia/Logia.h"  // S3.8b: LogiaHostContext for expectSelf-aware codegen.
 #include <string>
 #include <vector>
+#include <unordered_set>
 
 namespace ayt::script::logia
 {
@@ -94,6 +95,7 @@ private:
 
     void emitBlock(const std::vector<StmtPtr>& body);
     void emitBlockSkipLabels(const std::vector<StmtPtr>& body);  // R5.2-B (2026-07-14)
+    void emitLoopBody(const std::vector<StmtPtr>& body);
     void emitStmt(const Stmt& stmt);
 
     // Expressions — return a string that is a valid Lua expression in the
@@ -176,6 +178,9 @@ private:
     // and chained member assignment lowering.
     int _tmpCounter = 0;
     std::string freshTmp(const std::string& hint = "");
+    std::unordered_set<std::string> _sourceNames;
+    std::string _moduleTable;
+    std::vector<std::string> _continueTargets;
 
     // LG-05 / S3.3 — AYReflect host type name stamped by the most
     // recent `emitScript` call (read from `script.hostTypeName`).

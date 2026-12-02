@@ -383,7 +383,7 @@ using ScriptHostFunction = std::function<ScriptHostValue(const std::vector<Scrip
 //       Actor class integration: bump 31 -> 32. Bare multi-hop Lua
 //       assignment no longer duplicates intermediate member names.
 // 2026-10-07: typed task/payload bindings; invalidate borrowed-pointer captures.
-constexpr std::size_t kLogiaPipelineVersion = 42u; // timeout/join and project event schemas
+constexpr std::size_t kLogiaPipelineVersion = 43u; // numeric semantics, name scopes and Lua loop lowering
 
 // S3.6 — fold LogiaHostContext fields into the compile cache key so
 // that the same source compiled under different host kinds (Component

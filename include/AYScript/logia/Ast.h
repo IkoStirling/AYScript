@@ -253,8 +253,7 @@ public:
 };
 
 // R5.1 (2026-07-13): `break` and `continue` inside loop bodies.
-// Both lower to Lua's native `break` / `continue` (Lua 5.2+;
-// AYScript runs on Lua 5.5 per the runtime bridge contract).
+// Codegen uses Lua break and an end-of-loop label for continue.
 // Parser enforces "must be inside a loop" via loopDepth — a bare
 // `break` at script-block or function-body scope is a hard error
 // with message "break outside loop" (and same for continue).
@@ -262,9 +261,8 @@ public:
 // R5.2-B (2026-07-14): each may carry an optional label name.
 // `break;` (or `break` with empty label) lowers to Lua `break`.
 // `break :L` lowers to Lua `goto L` — the only way to exit an
-// outer loop from a nested loop body. Same for `continue`. The
-// parser consumes the optional `:IDENT` after the keyword;
-// codegen emits `goto <label>` when label is non-empty.
+// outer loop from a nested loop body. The parser accepts the
+// optional `:IDENT` after break. Continue targets the innermost loop.
 class BreakStmt : public Stmt {
 public:
     explicit BreakStmt(std::string label = "")

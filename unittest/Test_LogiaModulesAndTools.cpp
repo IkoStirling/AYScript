@@ -165,6 +165,83 @@ TEST_CASE(checked_string_escapes_report_the_first_invalid_backslash)
     CHECK(valid.lua.find("uiA.png") != std::string::npos);
 }
 
+TEST_CASE(lua_compound_index_evaluates_the_base_index_and_rhs_once)
+{
+    LogiaRuntimeBridge bridge;
+    std::vector<logia::CompilerError> errors;
+    ayt::entity::ActorScriptComponent actor;
+    actor.properties["hp"] = 0.0;
+    const char* source = R"(
+script Main {
+    state bag: array<int> = {10, 30}
+    state calls: int = 0
+    function nextIndex(): int { calls += 1; return calls }
+    on_start() {
+        bag[nextIndex()] += 7
+        self.hp = bag[1] + calls * 100
+    }
+}
+)";
+    const auto loaded = bridge.loadScript("Main", source, context(), errors);
+    CHECK(loaded);
+    if (!loaded) return;
+    CHECK(bridge.callActorLifecycle("Main", "on_start", actor));
+    CHECK_FLOAT_EQ(std::get<double>(actor.properties["hp"]), 117.0, 1e-9);
+}
+
+TEST_CASE(lua_continue_handles_nested_loops_and_skips_local_declarations)
+{
+    LogiaRuntimeBridge bridge;
+    std::vector<logia::CompilerError> errors;
+    ayt::entity::ActorScriptComponent actor;
+    actor.properties["hp"] = 0.0;
+    const char* source = R"(
+script Main {
+    on_start() {
+        var sum:int = 0
+        for (var i : 4) {
+            if (i == 2) { continue; }
+            var add:int = i
+            var j:int = 0
+            while (j < 2) {
+                j += 1
+                if (j == 1) { continue; }
+                sum += add
+            }
+        }
+        self.hp = sum
+    }
+}
+)";
+    const auto loaded = bridge.loadScript("Main", source, context(), errors);
+    CHECK(loaded);
+    if (!loaded) return;
+    CHECK(bridge.callActorLifecycle("Main", "on_start", actor));
+    CHECK_FLOAT_EQ(std::get<double>(actor.properties["hp"]), 8.0, 1e-9);
+}
+
+TEST_CASE(lua_module_table_remains_available_when_a_local_is_named_M)
+{
+    LogiaRuntimeBridge bridge;
+    std::vector<logia::CompilerError> errors;
+    ayt::entity::ActorScriptComponent actor;
+    actor.properties["hp"] = 0.0;
+    const auto loaded = bridge.loadScript("Main", R"(
+script Main {
+    function helper(): int { return 3 }
+    on_start() {
+        var M:int = 2
+        var __tmp_module_1:int = 4
+        self.hp = helper() + M + __tmp_module_1
+    }
+}
+)", context(), errors);
+    CHECK(loaded);
+    if (!loaded) return;
+    CHECK(bridge.callActorLifecycle("Main", "on_start", actor));
+    CHECK_FLOAT_EQ(std::get<double>(actor.properties["hp"]), 9.0, 1e-9);
+}
+
 TEST_CASE(modules_share_helpers_but_recompile_changed_dependency)
 {
     Workspace files;

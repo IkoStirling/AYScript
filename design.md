@@ -1027,7 +1027,7 @@ while n < 10 {
    - **关键不变量**：`parseStatement` dispatch 顺序不变，`break` / `continue` 在 `if` / `while` / `for` 之后、`var` 之前
    - **关键不变量**：nested loop（`for { while { break } }`）自然 work——`break` 看的是 `_loopDepth > 0`（即"在某个 loop 里"），不需要知道具体是哪个 loop。这正好匹配 Lua 的"break 跳最近 loop"语义。
 
-4. **Codegen 直 emit**：`emitBreakStmt` 输出 `break\n`；`emitContinueStmt` 输出 `continue\n`。Lua 5.2+ 原生支持两个关键字（Lua 5.5 是 AYScript 跑的 runtime），不需要 runtime helper / goto-juggling / 状态机。
+4. `emitBreakStmt` 输出 Lua `break`。`emitContinueStmt` 跳到当前循环生成的标签。标签位于循环体的局部变量作用域之外，跳转可以越过尚未执行的声明。
 
 5. **synchronize() 加 recovery token**：`While` / `For` / `Break` / `Continue` 都在 case 列表——loop body 内 parse error 能在下一个 loop-boundary 恢复。
 
@@ -1060,7 +1060,7 @@ while n < 10 {
 
 25. **parser 拒绝 vs codegen 拒绝的取舍**：R5.1 选择在 parser 拒绝 `'break' outside loop`（hard error，compile failure），而不是让 codegen 继续 emit 出 bare `break` 让 Lua runtime 报。理由是 Logia 用户是脚本层开发者，看到 `'break' outside loop` 这种 source-level error 比 Lua 自己的 `'<name>' expected near 'break'` 错误信息更直接。这是 Logia 整体"用户友好错误信息优先"原则的延续。
 
-26. **Lua 5.2+ 的 `continue` 让 R5.1 实现极简**：如果 Lua 没有原生 `continue`（Lua 5.0/5.1），R5.1 需要做更复杂的 emit（如用 `goto` + 标签模拟 continue，或在 loop 末尾加一个 `if should_continue then continue_marker = true` 的状态机）。Lua 5.5 是 AYScript 跑的 runtime（per LogiaRuntimeBridge setup），所以 R5.1 享受了这个 Lua 演进的成果——这是"ship on a modern runtime"的隐性收益。
+26. 编译器只为含 `continue` 的循环添加标签和内层作用域。嵌套循环各自持有跳转目标，生成名避开脚本声明和标签。
 
 #### 5.7.4.x+3 R5.2-A → R5.2-H — Loop/condition 静态类型校验系列（2026-07-14）
 
