@@ -2663,6 +2663,12 @@ std::vector<LogiaTaskInspection> LogiaRuntimeBridge::inspectTasks() const {
 LogiaDebugSnapshot LogiaRuntimeBridge::debugSnapshot() const {
     if(!_impl || !_impl->requireOwnerThread("debugSnapshot"))return {};
     auto result=_impl->debugger.snapshot(); result.tasks=_impl->tasks.inspect();
+    if(result.status==LogiaDebugStatus::Error) {
+        const auto location=translateLuaErrorToLogia(result.script,result.error,_impl->sourceMaps);
+        if(location.line>0)
+            result.error=(location.file.empty()?result.script:location.file)+":"
+                +std::to_string(location.line)+":"+std::to_string(location.column)+": "+result.error;
+    }
     if(_impl->debugActor) {
         auto module=_impl->scripts.find(_impl->debugScript);
         auto self=_impl->actorSelf.find(_impl->debugActor);

@@ -12,7 +12,9 @@ struct LogiaDebugFrame { logia::SourceLocation location; std::string function; s
 struct LogiaTaskInspection { std::int64_t id = 0; std::string owner, wait, event; double remainingSeconds = 0; std::int64_t joinedTask = 0; double timeoutSeconds = -1; };
 struct LogiaDebugSnapshot {
     LogiaDebugStatus status = LogiaDebugStatus::Idle;
-    std::string script, error;
+    std::string script;
+    /// Runtime error text, prefixed with its Logia source location when available.
+    std::string error;
     std::vector<LogiaDebugFrame> frames;
     std::vector<LogiaDebugVariable> state;
     std::vector<LogiaTaskInspection> tasks;

@@ -785,7 +785,7 @@ struct Checker
                     error(loop->sourceLoc, "loop step must be a positive integer literal");
             }
             scopes.emplace_back();
-            declare(loop->counterName, "int", nullptr, loop->sourceLoc);
+            declare(loop->counterName, "int", loop, loop->sourceLoc);
             body(loop->body);
             scopes.pop_back();
         }

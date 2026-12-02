@@ -121,7 +121,8 @@ public:
     [[nodiscard]] bool isHotReloadEnabled() const;
 
     // Register a on-disk .logia path for hot reload under
-    // `scriptName`. `filePath` is normalized via ayt::io::path.
+    // `scriptName`. A file can be registered for multiple script names.
+    // `filePath` is normalized via ayt::io::path.
     // Returns false if the path is invalid for OS watch setup.
     bool watchScriptPath(const std::string& scriptName,
                          const std::string& filePath);
@@ -130,6 +131,7 @@ public:
                          const std::string& filePath,
                          const logia::LogiaHostContext& ctx);
 
+    // Remove registrations for all script names using this source path.
     bool unwatchScriptPath(const std::string& filePath);
 
     // Read `filePath`, bindAndLoad, then register the path for

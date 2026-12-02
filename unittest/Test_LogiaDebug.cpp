@@ -92,4 +92,27 @@ TEST_CASE(imported_breakpoints_use_original_file_and_line)
     bridge.setDebugBreakpoints({});CHECK(bridge.resumeDebug(LogiaDebugCommand::Continue));
     CHECK_FLOAT_EQ(std::get<double>(actor.properties["hp"]),4.0,0.001);bridge.releaseInstance("Main",&actor);
 }
+TEST_CASE(debugger_error_reports_the_mapped_logia_source_location)
+{
+    LogiaRuntimeBridge bridge;
+    std::vector<logia::CompilerError> errors;
+    auto ctx=logia::checkedLogiaHostContext(logia::actorLogiaHostContext());
+    ctx.actorProperties={{"hp","float"}};
+    ctx.sourcePath="debug-trial.logia";
+    const char* source="script DebugTrial {\n on_start() {\n var zero:int=0\n self.hp=1 % zero\n }\n}";
+    CHECK(bridge.loadScript("DebugTrial",source,ctx,errors));
+    ayt::entity::ActorScriptComponent actor;
+    actor.properties["hp"]=0.0;
+    CHECK(!bridge.callActorLifecycle("DebugTrial","on_start",actor));
+    const auto ordinary=bridge.getLastError();
+    CHECK(ordinary.translated && ordinary.logiaLoc.line==4);
+    CHECK(bridge.startDebugActorLifecycle("DebugTrial","on_start",actor));
+    CHECK(!bridge.resumeDebug(LogiaDebugCommand::Continue));
+    const auto snapshot=bridge.debugSnapshot();
+    CHECK(snapshot.status==LogiaDebugStatus::Error);
+    const std::string location="debug-trial.logia:4:"+std::to_string(ordinary.logiaLoc.column)+": ";
+    CHECK(snapshot.error.starts_with(location));
+    CHECK(snapshot.error.find("attempt to perform 'n%0'")!=std::string::npos);
+    bridge.releaseInstance("DebugTrial",&actor);
+}
 TEST_SUITE_END

@@ -10,6 +10,8 @@
 
 #include <filesystem>
 #include <fstream>
+#include <chrono>
+#include <thread>
 
 using namespace ayt::script;
 
@@ -110,6 +112,39 @@ TEST_CASE(actor_instances_bind_from_class_and_run_in_world)
                    1.0f, 0.001f);
     CHECK_FLOAT_EQ(second->getComponent<ayt::entity::Transform>()->position.x,
                    1.0f, 0.001f);
+
+    using namespace std::chrono_literals;
+    runtime.setHotReloadEnabled(true);
+    std::this_thread::sleep_for(250ms);
+    {
+        std::ofstream script(root / "actors/BoundEnemy.logia");
+        script << "script BoundEnemy {\n"
+               << "  on_start() { self.hp += 3 }\n"
+               << "  on_update(dt: float) { self.hp = 29 }\n}\n";
+    }
+    const auto deadline = std::chrono::steady_clock::now() + 5s;
+    while (runtime.hotReloadApplyCount() < 2 && std::chrono::steady_clock::now() < deadline) {
+        runtime.update(0.016f);
+        std::this_thread::sleep_for(20ms);
+    }
+    world.update(0.016f);
+    CHECK(runtime.hotReloadApplyCount() >= 2);
+    CHECK_FLOAT_EQ(std::get<double>(one->properties.at("hp")), 29.0, 0.001);
+    CHECK_FLOAT_EQ(std::get<double>(eliteScript->properties.at("hp")), 29.0, 0.001);
+
+    runtime.shutdown();
+    one->properties["hp"] = 111.0;
+    eliteScript->properties["hp"] = 112.0;
+    CHECK(runtime.initialize());
+    runtime.bindActorHosts();
+    CHECK(runtime.bridge().hasScript("BoundEnemy"));
+    CHECK(runtime.bridge().hasScript("EliteEnemy"));
+    CHECK(first->getComponent<ayt::entity::ActorScriptComponent>() == one);
+    CHECK_FLOAT_EQ(std::get<double>(one->properties.at("hp")), 114.0, 0.001);
+    CHECK_FLOAT_EQ(std::get<double>(eliteScript->properties.at("hp")), 115.0, 0.001);
+    world.update(0.016f);
+    CHECK_FLOAT_EQ(std::get<double>(one->properties.at("hp")), 29.0, 0.001);
+    CHECK_FLOAT_EQ(std::get<double>(eliteScript->properties.at("hp")), 29.0, 0.001);
     runtime.shutdown();
     world.shutdown();
     fs::remove(root / "actors/BoundEnemy.logia");

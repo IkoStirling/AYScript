@@ -579,28 +579,14 @@ std::unique_ptr<Stmt> Parser::parseForStmt(const Token& forTok)
     ++_loopDepth;
     std::vector<StmtPtr> body = parseBlockBody();
     --_loopDepth;
-    consume(TokenType::RightBrace, "Expected '}' after for body");
-
-    // R5.2-D (2026-07-14): range form with step uses the 5-arg ctor;
-    // short form stays at the 2-arg ctor (stepExpr is null in that
-    // branch — the parser never sets it without first having seen
-    // the range-form `,`).
-    if (startExpr) {
-        auto f = std::make_unique<ForStmt>(
-            counterTok.lexeme,
-            std::move(startExpr),
-            std::move(endExpr),
-            std::move(body),
-            std::move(stepExpr));
-        // S5 ED-02 (2026-07-14): ForStmt stamps at the `for` keyword.
-        f->sourceLoc.line = forTok.line;
-        f->sourceLoc.column = forTok.column;
-        return f;
-    }
+    const auto close = consume(TokenType::RightBrace, "Expected '}' after for body");
     auto f = std::make_unique<ForStmt>(
-        counterTok.lexeme, std::move(endExpr), std::move(body));
+        counterTok.lexeme, std::move(startExpr), std::move(endExpr), std::move(body), std::move(stepExpr));
     f->sourceLoc.line = forTok.line;
     f->sourceLoc.column = forTok.column;
+    f->counterLine = counterTok.line;
+    f->counterColumn = counterTok.column;
+    f->closingLine = close.line;
     return f;
 }
 

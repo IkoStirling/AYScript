@@ -22,6 +22,7 @@
 #include <filesystem>
 
 #include <cstdint>
+#include <map>
 #include <memory>
 #include <unordered_map>
 #include <algorithm>
@@ -60,8 +61,6 @@ void tickLogiaSystems(LogiaRuntimeBridge& bridge, float dt)
 // S3.7b — hot reload state (pimpl-style, kept in this TU only).
 struct ScriptSubSystem::HotReloadState {
     struct Entry {
-        std::string scriptName;
-        std::string normalizedPath;
         logia::LogiaHostContext ctx;
         std::vector<std::string> dependencies;
         bool pendingReload = false;
@@ -70,7 +69,8 @@ struct ScriptSubSystem::HotReloadState {
 
     std::unique_ptr<ayt::io::FileWatcher> watcher;
     bool enabled = false;
-    std::unordered_map<std::string, Entry> byPath;
+    // File events target every registered logical script using the file.
+    std::map<std::pair<std::string, std::string>, Entry> entries;
     std::size_t applyCount = 0;
 };
 
@@ -177,6 +177,11 @@ void ScriptSubSystem::shutdown()
     _actorScriptPaths.clear();
 
     if (_initialized) {
+        for (auto* entity : ayt::entity::World::instance().getAllEntities()) {
+            if (!entity || !entity->isValid()) continue;
+            if (auto* actor = entity->getComponent<ayt::entity::ActorInstanceComponent>())
+                actor->runtimeBindingAttempted = false;
+        }
         // INT-02 (2026-07-15): unhook any injected InputProvider so
         // the bridge falls back to MockInputProvider before we tear
         // down. Host shutdown ordering (GameLoop::clearAll deletes
@@ -223,11 +228,11 @@ void ScriptSubSystem::setHotReloadEnabled(bool enabled)
     }
 
     _hotReload->watcher = std::make_unique<ayt::io::FileWatcher>();
-    for (const auto& kv : _hotReload->byPath) {
-        for (const auto& dependency : kv.second.dependencies) _hotReload->watcher->watch(dependency, nullptr);
-        if (!_hotReload->watcher->watch(kv.first, nullptr)) {
+    for (const auto& [key, entry] : _hotReload->entries) {
+        for (const auto& dependency : entry.dependencies) _hotReload->watcher->watch(dependency, nullptr);
+        if (!_hotReload->watcher->watch(key.first, nullptr)) {
             ayt::log::warn("ScriptSubSystem: hot reload watch failed for '%s'",
-                           kv.first.c_str());
+                           key.first.c_str());
         }
     }
     _hotReload->watcher->start();
@@ -264,15 +269,13 @@ bool ScriptSubSystem::watchScriptPath(const std::string& scriptName,
     }
 
     HotReloadState::Entry entry;
-    entry.scriptName = scriptName;
-    entry.normalizedPath = normalized;
     entry.ctx = ctx;
     entry.ctx.sourcePath = filePath;
     for (const auto& path : _bridge.scriptDependencies(scriptName)) entry.dependencies.push_back(ayt::io::path::normalize(path));
-    _hotReload->byPath[normalized] = std::move(entry);
+    const auto stored = _hotReload->entries.insert_or_assign({normalized, scriptName}, std::move(entry)).first;
 
     if (_hotReload->enabled && _hotReload->watcher) {
-        for (const auto& path : _hotReload->byPath[normalized].dependencies) _hotReload->watcher->watch(path, nullptr);
+        for (const auto& path : stored->second.dependencies) _hotReload->watcher->watch(path, nullptr);
         return _hotReload->watcher->watch(normalized, nullptr);
     }
     return true;
@@ -284,11 +287,12 @@ bool ScriptSubSystem::unwatchScriptPath(const std::string& filePath)
         return false;
     }
     const std::string normalized = ayt::io::path::normalize(filePath);
-    const auto it = _hotReload->byPath.find(normalized);
-    if (it == _hotReload->byPath.end()) {
+    auto it = _hotReload->entries.lower_bound({normalized, {}});
+    if (it == _hotReload->entries.end() || it->first.first != normalized) {
         return false;
     }
-    _hotReload->byPath.erase(it);
+    while (it != _hotReload->entries.end() && it->first.first == normalized)
+        it = _hotReload->entries.erase(it);
     if (_hotReload->watcher) {
         _hotReload->watcher->unwatch(normalized);
     }
@@ -347,12 +351,15 @@ void ScriptSubSystem::bindActorHosts()
                 }
                 properties[it.key()] = it.value();
             }
-            auto* script = entity->addComponent<ayt::entity::ActorScriptComponent>();
-            if (!script) throw std::runtime_error("ActorScriptComponent is unavailable");
-            for (auto it = properties.begin(); it != properties.end(); ++it) {
-                if (it.value().is_boolean()) script->properties[it.key()] = it.value().get<bool>();
-                else if (it.value().is_number()) script->properties[it.key()] = it.value().get<double>();
-                else if (it.value().is_string()) script->properties[it.key()] = it.value().get<std::string>();
+            auto* script = entity->getComponent<ayt::entity::ActorScriptComponent>();
+            if (!script) {
+                script = entity->addComponent<ayt::entity::ActorScriptComponent>();
+                if (!script) throw std::runtime_error("ActorScriptComponent is unavailable");
+                for (auto it = properties.begin(); it != properties.end(); ++it) {
+                    if (it.value().is_boolean()) script->properties[it.key()] = it.value().get<bool>();
+                    else if (it.value().is_number()) script->properties[it.key()] = it.value().get<double>();
+                    else if (it.value().is_string()) script->properties[it.key()] = it.value().get<std::string>();
+                }
             }
             script->setScriptName(asset.id.c_str());
             std::string scriptPath;
@@ -423,16 +430,16 @@ void ScriptSubSystem::pollAndApplyReloads()
 
     for (const ayt::io::FileWatchEvent& ev : events) {
         const std::string norm = ayt::io::path::normalize(ev.path);
-        for (auto& [path, entry] : _hotReload->byPath) {
-            if (path == norm || std::find(entry.dependencies.begin(), entry.dependencies.end(), norm) != entry.dependencies.end()) {
+        for (auto& [key, entry] : _hotReload->entries) {
+            if (key.first == norm || std::find(entry.dependencies.begin(), entry.dependencies.end(), norm) != entry.dependencies.end()) {
                 entry.pendingReload = true;
                 entry.debounceStartMs = nowMs;
             }
         }
     }
 
-    for (auto& kv : _hotReload->byPath) {
-        HotReloadState::Entry& entry = kv.second;
+    for (auto& [key, entry] : _hotReload->entries) {
+        const auto& [path, scriptName] = key;
         if (!entry.pendingReload) {
             continue;
         }
@@ -441,30 +448,30 @@ void ScriptSubSystem::pollAndApplyReloads()
         }
         entry.pendingReload = false;
 
-        if (!ayt::io::File::exists(entry.normalizedPath)) {
+        if (!ayt::io::File::exists(path)) {
             continue;
         }
 
         const std::string source =
-            ayt::io::File::readAllText(entry.normalizedPath);
+            ayt::io::File::readAllText(path);
         if (source.empty()) {
             ayt::log::error("Logia reload skipped for '%s': source is empty or unreadable; existing script remains unchanged",
-                            entry.normalizedPath.c_str());
+                            path.c_str());
             continue;
         }
 
         std::vector<logia::CompilerError> errors;
-        if (_bridge.reloadScript(entry.scriptName, source, entry.ctx, errors)) {
+        if (_bridge.reloadScript(scriptName, source, entry.ctx, errors)) {
             ++_hotReload->applyCount;
             entry.dependencies.clear();
-            for (const auto& dependency : _bridge.scriptDependencies(entry.scriptName)) {
-                auto path = ayt::io::path::normalize(dependency);
-                entry.dependencies.push_back(path);
-                _hotReload->watcher->watch(path, nullptr);
+            for (const auto& dependency : _bridge.scriptDependencies(scriptName)) {
+                auto normalized = ayt::io::path::normalize(dependency);
+                entry.dependencies.push_back(normalized);
+                _hotReload->watcher->watch(normalized, nullptr);
             }
         } else {
             ayt::log::error("Logia reload failed for '%s'; existing script remains unchanged",
-                            entry.normalizedPath.c_str());
+                            path.c_str());
             for (const auto& error : errors) {
                 ayt::log::error("  %d:%d %s", error.line, error.column,
                                 error.message.c_str());

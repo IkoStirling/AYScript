@@ -127,6 +127,15 @@ Checked 脚本以 `asset sound:string="audio/start.ayaudio"` 声明 immutable �
 ProjectBuild 的 resourceDependencies 独立记录资源边，使用项目 transform/storage 规则，排除/缺失引用为错误。
 执行前重新检查依赖集合，变更须重新规划；失败不替换上一份输出。示例：examples/resource_refs.logia。
 
+### Actor script reload and restart
+
+Register each logical script name that loads from a shared `.logia` file.
+`ScriptSubSystem` reloads every registered name when that file changes, including
+Actor classes that use the same source. Unwatching the path removes all its registrations.
+When the subsystem restarts while the World stays alive, it rebinds existing Actor
+scripts and runs their `on_start` hooks with the current Actor property values.
+See `unittest/Test_LogiaActorClass.cpp`.
+
 ### Source debugger
 
 Owner-thread hosts use startDebugActorLifecycle, setDebugBreakpoints, resumeDebug
@@ -135,7 +144,15 @@ frames, bounded local values, receiver state and inspectTasks wait information.
 Quiesce normal lifecycle/task/event dispatch, keep the Actor alive, then stopDebug
 or releaseInstance before destruction. Load/reload/shutdown stop the session.
 Async helpers run in the normal scheduler, not the debug lifecycle coroutine.
-See unittest/Test_LogiaDebug.cpp and the AYEditor Actor preview toolbar.
+Runtime errors in snapshots include the mapped Logia file, line and column when
+available, followed by the Lua diagnostic. See `unittest/Test_LogiaDebug.cpp` and
+the AYEditor Actor preview toolbar.
+
+### Counted loop tooling
+
+In Checked tooling, counted `for` loop declarations and references point to the
+counter token. The counter is offered for completion within the loop body even
+when the opening brace is on a separate line. See `unittest/Test_LogiaModulesAndTools.cpp`.
 
 ### Reusable behaviors
 

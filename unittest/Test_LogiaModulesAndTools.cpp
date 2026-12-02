@@ -430,6 +430,29 @@ TEST_CASE(imported_runtime_failure_reports_source_file_and_call_frames)
     CHECK(failure.logiaLoc.line == 4);
     CHECK(failure.frames.size() >= 2);
 }
+TEST_CASE(tooling_resolves_multiline_loop_counter_within_its_body)
+{
+    auto ctx = context();
+    ctx.sourcePath = "loop.logia";
+    const auto analysis = logia::analyzeLogia(
+        "script Main {\n"
+        "  on_start() {\n"
+        "    var count: int = 0\n"
+        "    for (var i : 1, 4)\n"
+        "    {\n"
+        "        count += i\n"
+        "    }\n"
+        "    self.hp = count\n"
+        "  }\n}\n", ctx);
+    CHECK(analysis.success);
+    const auto definition = analysis.definitionAt({"loop.logia", 6, 18});
+    CHECK(definition && definition->line == 4 && definition->column == 14);
+    const auto beforeEnd = analysis.complete("i", "loop.logia", 6);
+    const auto afterEnd = analysis.complete("i", "loop.logia", 8);
+    const auto isCounter = [](const auto& symbol) { return symbol.name == "i"; };
+    CHECK(std::any_of(beforeEnd.begin(), beforeEnd.end(), isCounter));
+    CHECK(std::none_of(afterEnd.begin(), afterEnd.end(), isCounter));
+}
 TEST_CASE(package_runs_after_authoring_sources_are_removed_and_detects_corruption)
 {
     Workspace files;

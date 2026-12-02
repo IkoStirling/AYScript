@@ -389,6 +389,7 @@ public:
     // non-null (parser ensures this); short form has no step.
     ExprPtr step;
     std::vector<StmtPtr> body;
+    int counterLine = 0, counterColumn = 0;
 };
 
 struct Param {

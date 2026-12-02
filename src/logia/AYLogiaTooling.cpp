@@ -188,8 +188,13 @@ LogiaAnalysis analyzeLogia(const std::string &source, LogiaHostContext ctx)
                 declarations(b->body);
             if (auto *b = dynamic_cast<ForStmt *>(s.get()))
             {
-                auto r = scope(b->sourceLoc);
-                add(b->counterName, "int", "counter", b->sourceLoc, b->sourceLoc.line, r.end);
+                auto loc = b->sourceLoc;
+                if (b->counterLine > 0) {
+                    loc.line = b->counterLine;
+                    loc.column = b->counterColumn;
+                }
+                const auto end = b->closingLine > 0 ? b->closingLine : scope(loc).end;
+                bindings[b] = add(b->counterName, "int", "counter", loc, loc.line, end);
                 declarations(b->body);
             }
             if (auto *b = dynamic_cast<BlockStmt *>(s.get()))
