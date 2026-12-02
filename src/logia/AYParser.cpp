@@ -6,6 +6,8 @@
 // to Lua and scoped by SemanticAnalyzer.
 
 #include "AYScript/logia/Parser.h"
+#include <charconv>
+#include <limits>
 #include <stdexcept>
 
 namespace ayt::script::logia
@@ -720,7 +722,9 @@ std::unique_ptr<Expr> Parser::parseBinary(int precedence)
 
         const Token opTok = current();
         advance();
-        auto right = parseBinary(nextPrecedence);
+        const bool assignment = op == TokenType::Equal || op == TokenType::PlusEqual ||
+            op == TokenType::MinusEqual || op == TokenType::StarEqual || op == TokenType::SlashEqual;
+        auto right = parseBinary(nextPrecedence + (assignment ? 0 : 1));
         // S5 ED-02 (2026-07-14): BinaryExpr's sourceLoc stamps at
         // the operator's position (the user's visual center for
         // "operator X on this type" errors).
@@ -737,6 +741,19 @@ std::unique_ptr<Expr> Parser::parseUnary()
 {
     if (match(TokenType::Minus) || match(TokenType::Bang)) {
         const Token op = previous();
+        if (op.type == TokenType::Minus && !_softwareNumbers && check(TokenType::IntLiteral)) {
+            const auto& digits = current().lexeme;
+            unsigned magnitude = 0;
+            const auto end = digits.data() + digits.size();
+            const auto result = std::from_chars(digits.data(), end, magnitude);
+            constexpr auto minMagnitude = static_cast<unsigned>((std::numeric_limits<int>::max)()) + 1U;
+            if (result.ec == std::errc{} && result.ptr == end && magnitude == minMagnitude) {
+                advance();
+                auto literal = std::make_unique<LiteralExpr>((std::numeric_limits<int>::min)());
+                literal->sourceLoc = {"", op.line, op.column};
+                return literal;
+            }
+        }
         auto operand = parseUnary();
         // S5 ED-02 (2026-07-14): UnaryExpr's sourceLoc stamps at
         // the operator's position.
@@ -804,17 +821,16 @@ std::unique_ptr<Expr> Parser::parsePrimary()
             e->numericLexeme = token.lexeme; e->sourceLoc = {"",token.line,token.column};
             return e;
         }
-        try {
-            auto e = std::make_unique<LiteralExpr>(std::stof(token.lexeme));
-            e->sourceLoc.line = token.line;
-            e->sourceLoc.column = token.column;
-            return e;
-        } catch (const std::exception&) {
-            auto e = std::make_unique<LiteralExpr>(0.0f);
-            e->sourceLoc.line = token.line;
-            e->sourceLoc.column = token.column;
-            return e;
+        float value = 0.0f;
+        const auto end = token.lexeme.data() + token.lexeme.size();
+        const auto result = std::from_chars(token.lexeme.data(), end, value);
+        if (result.ec != std::errc{} || result.ptr != end) {
+            _reporter.error(ErrorCode::InvalidNumber, "Float literal is outside the Float32 range",
+                            token.line, token.column);
         }
+        auto literal = std::make_unique<LiteralExpr>(value);
+        literal->sourceLoc = {"", token.line, token.column};
+        return literal;
     }
     if (match(TokenType::IntLiteral)) {
         const Token token = previous();
@@ -823,17 +839,16 @@ std::unique_ptr<Expr> Parser::parsePrimary()
             e->numericLexeme = token.lexeme; e->sourceLoc = {"",token.line,token.column};
             return e;
         }
-        try {
-            auto e = std::make_unique<LiteralExpr>(static_cast<int>(std::stol(token.lexeme)));
-            e->sourceLoc.line = token.line;
-            e->sourceLoc.column = token.column;
-            return e;
-        } catch (const std::exception&) {
-            auto e = std::make_unique<LiteralExpr>(0);
-            e->sourceLoc.line = token.line;
-            e->sourceLoc.column = token.column;
-            return e;
+        int value = 0;
+        const auto end = token.lexeme.data() + token.lexeme.size();
+        const auto result = std::from_chars(token.lexeme.data(), end, value);
+        if (result.ec != std::errc{} || result.ptr != end) {
+            _reporter.error(ErrorCode::InvalidNumber, "Integer literal is outside the Int32 range",
+                            token.line, token.column);
         }
+        auto literal = std::make_unique<LiteralExpr>(value);
+        literal->sourceLoc = {"", token.line, token.column};
+        return literal;
     }
     if (match(TokenType::StringLiteral)) {
         const Token token = previous();
@@ -999,6 +1014,10 @@ bool Parser::isStartOfKeyedEntry() const
 void Parser::error(const std::string& message)
 {
     const Token& tok = current();
+    if (tok.type == TokenType::InvalidStringEscape) {
+        _reporter.error(ErrorCode::InvalidExpression, tok.lexeme, tok.line, tok.column);
+        return;
+    }
     _reporter.error(ErrorCode::UnexpectedToken, message, tok.line, tok.column);
 }
 

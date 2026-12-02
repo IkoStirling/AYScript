@@ -14,7 +14,9 @@
 // bare-member codegen.
 #include "AYReflect/IReflect.h"
 
+#include <charconv>
 #include <cstdio>
+#include <limits>
 #include <sstream>
 #include <utility>
 
@@ -1049,6 +1051,7 @@ std::string LuaCodegen::emitExpr(const Expr& expr)
         std::string out;
         if (u->op.type == TokenType::Minus) {
             out += "(-";
+            if (inner.starts_with('-')) out += ' ';
             out += inner;
             out += ")";
         } else if (u->op.type == TokenType::Bang) {
@@ -1271,9 +1274,12 @@ std::string LuaCodegen::emitExpr(const Expr& expr)
             return std::to_string(std::get<int>(lit->value));
         }
         if (std::holds_alternative<float>(lit->value)) {
-            std::ostringstream oss;
-            oss << std::get<float>(lit->value);
-            return oss.str();
+            char digits[64];
+            const auto result = std::to_chars(digits, digits + sizeof(digits), std::get<float>(lit->value),
+                                              std::chars_format::general, std::numeric_limits<float>::max_digits10);
+            std::string number(digits, result.ptr);
+            if (number.find_first_of(".eE") == std::string::npos) number += ".0";
+            return number;
         }
         if (std::holds_alternative<std::string>(lit->value)) {
             return escapeString(std::get<std::string>(lit->value));

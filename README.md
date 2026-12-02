@@ -64,6 +64,8 @@ ays-logia package examples/checked_actor.logia --host actor -o out/checked-actor
 
 Logia 语法、宿主接口和跨模块事件边界见 [design.md](design.md)。
 
+普通和 Checked 编译中，同优先级的算术运算按从左到右结合。整数和浮点字面量分别按 Int32 和 Float32 解读，超出范围时产生源码诊断。生成的 Lua 保留 Float32 数值的有效精度，CLI 同时报告语法分析和生成 Lua 时的诊断。
+
 测试按 fast/integration 分层，统计使用注册用例数；入口见[统一测试契约](../../AYDocs/testing.md)。
 
 ## 默认引擎函数与项目发布

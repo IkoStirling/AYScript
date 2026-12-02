@@ -31,12 +31,13 @@ struct LogiaToLuaResult {
     std::vector<std::string> resourceDependencies;
 };
 
-// Full front-end + codegen pipeline. Heap-backed; safe to call from
-// deep stack frames (unit tests, ScriptSubSystem, bridge reload).
+/// Full front-end and Lua generation pipeline for the default host.
+/// Diagnostics include numeric range violations and Lua generation errors.
 [[nodiscard]] LogiaToLuaResult compileLogiaToLua(
     const std::string& source,
     LuaCodegenOptions codegenOpts = {});
 
+/// Compile for an explicit host and return diagnostics from both stages.
 [[nodiscard]] LogiaToLuaResult compileLogiaToLua(
     const std::string& source,
     const LogiaHostContext& ctx,

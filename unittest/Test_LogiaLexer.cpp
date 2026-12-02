@@ -99,11 +99,12 @@ TEST_CASE(string_literal_escape_hex) {
 }
 
 TEST_CASE(string_literal_escape_unknown) {
-    // Unknown \X → keep X literally (don't error)
     std::vector<Token> tokens;
     tokenize("\"\\q\"", tokens);
-    CHECK(tokens[0].type == TokenType::StringLiteral);
-    CHECK(tokens[0].lexeme == "q");
+    CHECK(tokens[0].type == TokenType::InvalidStringEscape);
+    CHECK(tokens[0].lexeme == "Unknown string escape");
+    CHECK(tokens[0].line == 1);
+    CHECK(tokens[0].column == 2);
 }
 
 TEST_CASE(string_literal_line_continuation) {

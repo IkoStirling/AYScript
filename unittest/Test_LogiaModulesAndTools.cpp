@@ -7,6 +7,7 @@
 #include <AYScript/logia/Package.h>
 #include <AYScript/logia/Tooling.h>
 #include <AYTest.h>
+#include <algorithm>
 #include <chrono>
 #include <cstdio>
 #include <filesystem>
@@ -54,6 +55,116 @@ logia::LogiaHostContext context()
 }
 } // namespace
 TEST_SUITE(LogiaModulesAndTools)
+TEST_CASE(numeric_literals_and_arithmetic_match_lua_execution)
+{
+    LogiaRuntimeBridge bridge;
+    std::vector<logia::CompilerError> errors;
+    ayt::entity::ActorScriptComponent actor;
+    actor.properties["hp"] = 0.0;
+    auto run = [&](const char* expression, double expected, double tolerance) {
+        const auto source = std::string("script Main { on_start() { self.hp = ") + expression + " } }";
+        const bool loaded = bridge.reloadScript("Main", source, context(), errors);
+        CHECK(loaded);
+        if (!loaded) return;
+        CHECK(bridge.callActorLifecycle("Main", "on_start", actor));
+        CHECK_FLOAT_EQ(std::get<double>(actor.properties["hp"]), expected, tolerance);
+    };
+    run("20 - 6 - 2", 12.0, 1e-9);
+    run("80 / 8 / 2", 5.0, 1e-9);
+    run("20 - (6 - 2) + 2 * 3", 22.0, 1e-9);
+    run("-2147483648", -2147483648.0, 1e-9);
+    run("1.000001", 1.000001, 1e-7);
+    run("1.000002", 1.000002, 1e-7);
+    run("123456.75", 123456.75, 1e-5);
+}
+
+TEST_CASE(out_of_range_numbers_and_operator_positions_are_reported)
+{
+    const auto tool = logia::checkedLogiaHostContext(logia::toolLogiaHostContext());
+    for (const char* literal : {"2147483648", "-2147483649", "98765432109876543210",
+                               "400000000000000000000000000000000000000.0"}) {
+        const auto source = std::string("script Main { run() { return ") + literal + " } }";
+        for (const auto& mode : {logia::toolLogiaHostContext(), tool}) {
+            const auto result = logia::compileLogiaToLua(source, mode);
+            CHECK(!result.success);
+            CHECK(!result.diagnostics.empty());
+            if (!result.diagnostics.empty()) {
+                CHECK(result.diagnostics.front().errorCode == logia::ErrorCode::InvalidNumber);
+                CHECK(result.diagnostics.front().location.line == 1);
+            }
+        }
+    }
+
+    const auto result = logia::compileLogiaToLua(
+        "script Main {\n    run() {\n        return 1 <= \"two\"\n    }\n}", tool);
+    CHECK(!result.success);
+    CHECK(!result.diagnostics.empty());
+    if (!result.diagnostics.empty()) {
+        CHECK(result.diagnostics.front().location.line == 3);
+        CHECK(result.diagnostics.front().location.column == 18);
+    }
+}
+
+TEST_CASE(pipeline_preserves_codegen_diagnostic_for_comment_only_source)
+{
+    const auto result = logia::compileLogiaToLua("// no declarations\n");
+    CHECK(!result.success);
+    CHECK(!result.diagnostics.empty());
+    if (!result.diagnostics.empty()) {
+        CHECK(result.diagnostics.front().message.find("no script declaration") != std::string::npos);
+    }
+}
+
+TEST_CASE(checked_compound_division_requires_a_float_target)
+{
+    const auto actor = context();
+    const auto invalid = logia::compileLogiaToLua(
+        "script Main version 1 { persist count:int=7 on_start() { count /= 2 } }", actor);
+    CHECK(!invalid.success);
+    CHECK(!invalid.diagnostics.empty());
+    if (!invalid.diagnostics.empty()) {
+        CHECK(invalid.diagnostics.front().message.find("cannot be assigned to int") != std::string::npos);
+    }
+    const auto valid = logia::compileLogiaToLua(
+        "script Main version 1 { persist count:float=7.0 on_start() { count /= 2 } }", actor);
+    CHECK(valid.success);
+}
+
+TEST_CASE(checked_locals_reject_lua_keywords_during_compilation)
+{
+    const auto tool = logia::checkedLogiaHostContext(logia::toolLogiaHostContext());
+    for (const char* keyword : {"local", "nil", "end", "goto"}) {
+        const auto source = std::string("script Main { run() { var ") + keyword + ":int=4 } }";
+        const auto result = logia::compileLogiaToLua(source, tool);
+        CHECK(!result.success);
+        CHECK(!result.diagnostics.empty());
+        if (std::string_view(keyword) == "local")
+            CHECK(std::ranges::any_of(result.diagnostics, [](const auto& diagnostic) {
+                return diagnostic.message.find("Lua keyword") != std::string::npos;
+            }));
+    }
+    CHECK(logia::compileLogiaToLua("script Main { run() { var locale:int=4; var witness:int=locale } }", tool).success);
+}
+
+TEST_CASE(checked_string_escapes_report_the_first_invalid_backslash)
+{
+    const auto tool = logia::checkedLogiaHostContext(logia::toolLogiaHostContext());
+    for (const char* literal : {R"("ui\xA.png")", R"("C:\Audio")"}) {
+        const std::string source = std::string("script Main {\nrun() { log.info(") + literal + ") }\n}";
+        const auto compiled = logia::compileLogiaToLua(source, tool);
+        CHECK(!compiled.success);
+        CHECK(!compiled.diagnostics.empty());
+        if (!compiled.diagnostics.empty()) {
+            CHECK(compiled.diagnostics.front().location.line == 2);
+            CHECK(compiled.diagnostics.front().location.column == 21);
+            CHECK(compiled.diagnostics.front().message.find("string escape") != std::string::npos);
+        }
+    }
+    const auto valid = logia::compileLogiaToLua(R"(script Main { run() { log.info("ui\x41.png") } })", tool);
+    CHECK(valid.success);
+    CHECK(valid.lua.find("uiA.png") != std::string::npos);
+}
+
 TEST_CASE(modules_share_helpers_but_recompile_changed_dependency)
 {
     Workspace files;

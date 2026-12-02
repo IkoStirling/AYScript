@@ -104,8 +104,15 @@ struct Checker
     }
     void declare(const std::string &name, std::string type, const void *decl, SourceLocation loc)
     {
+        static constexpr std::string_view luaKeywords[] = {
+            "and", "break", "do", "else", "elseif", "end", "false", "for", "function",
+            "goto", "if", "in", "local", "nil", "not", "or", "repeat", "return", "then",
+            "true", "until", "while"
+        };
         if (!known(type))
             error(loc, "unknown type '" + type + "'");
+        if (std::ranges::find(luaKeywords, name) != std::end(luaKeywords))
+            error(loc, "Lua keyword '" + name + "' cannot be a local identifier");
         if (name == "self" || functions.contains(name) || signals.contains(name))
             error(loc, "reserved or conflicting declaration '" + name + "'");
         if (!scopes.back().emplace(name, Symbol{std::move(type), decl}).second)
@@ -632,6 +639,8 @@ struct Checker
                     error(e->sourceLoc, "cannot assign " + right + " to " + left);
                 if (op != TokenType::Equal && (!numeric(left) || !numeric(right)))
                     error(e->sourceLoc, "compound assignment requires numeric values");
+                if (op == TokenType::SlashEqual && left == "int")
+                    error(e->sourceLoc, "division produces a float that cannot be assigned to int");
                 return left;
             }
             if (op == TokenType::And || op == TokenType::Or)

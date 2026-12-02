@@ -44,6 +44,13 @@ LogiaToLuaResult compileLogiaToLua(const std::string& source,
     LuaCodegenResult generated = codegen->generate(*compiled.program);
     if (!generated.success) {
         result.errors = std::move(generated.errors);
+        for (const auto& error : result.errors) {
+            LogiaDiagnostic diagnostic;
+            diagnostic.errorCode = error.code;
+            diagnostic.message = error.message;
+            diagnostic.location = {"", error.line, error.column};
+            result.diagnostics.push_back(std::move(diagnostic));
+        }
         return result;
     }
 

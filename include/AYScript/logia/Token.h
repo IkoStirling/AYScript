@@ -105,7 +105,8 @@ enum class TokenType : uint8_t {
     StringLiteral,
 
     EndOfFile,
-    Unknown
+    Unknown,
+    InvalidStringEscape
 };
 
 struct Token {

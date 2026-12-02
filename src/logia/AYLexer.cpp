@@ -8,7 +8,7 @@ namespace ayt::script::logia
 {
 
 Lexer::Lexer(const std::string& source)
-    : _source(source), _start(0), _current(0), _line(1), _column(1) {}
+    : _source(source), _start(0), _current(0), _line(1), _column(0) {}
 
 void Lexer::tokenize(std::vector<Token>& out)
 {
@@ -32,25 +32,25 @@ void Lexer::scanToken(std::vector<Token>& out)
     char c = advance();
     switch (c) {
     case '(':
-        makeToken(out, TokenType::LeftParen, 1);
+        makeToken(out, TokenType::LeftParen);
         break;
     case ')':
-        makeToken(out, TokenType::RightParen, 1);
+        makeToken(out, TokenType::RightParen);
         break;
     case '{':
-        makeToken(out, TokenType::LeftBrace, 1);
+        makeToken(out, TokenType::LeftBrace);
         break;
     case '}':
-        makeToken(out, TokenType::RightBrace, 1);
+        makeToken(out, TokenType::RightBrace);
         break;
     case '[':
-        makeToken(out, TokenType::LeftBracket, 1);
+        makeToken(out, TokenType::LeftBracket);
         break;
     case ']':
-        makeToken(out, TokenType::RightBracket, 1);
+        makeToken(out, TokenType::RightBracket);
         break;
     case ',':
-        makeToken(out, TokenType::Comma, 1);
+        makeToken(out, TokenType::Comma);
         break;
     case ':':
         // R5.2-B (2026-07-14): `::` is the label-decl opener/closer.
@@ -58,53 +58,53 @@ void Lexer::scanToken(std::vector<Token>& out)
         // emit single `Colon` (preserves `var x: int` / param /
         // for-header type annotations unchanged).
         if (match(':')) {
-            makeToken(out, TokenType::ColonColon, 2);
+            makeToken(out, TokenType::ColonColon);
         } else {
-            makeToken(out, TokenType::Colon, 1);
+            makeToken(out, TokenType::Colon);
         }
         break;
     case ';':
-        makeToken(out, TokenType::Semicolon, 1);
+        makeToken(out, TokenType::Semicolon);
         break;
     case '.':
-        makeToken(out, TokenType::Dot, 1);
+        makeToken(out, TokenType::Dot);
         break;
     case '+':
-        makeToken(out, match('=') ? TokenType::PlusEqual : TokenType::Plus, 1);
+        makeToken(out, match('=') ? TokenType::PlusEqual : TokenType::Plus);
         break;
     case '-':
-        makeToken(out, match('=') ? TokenType::MinusEqual : TokenType::Minus, 1);
+        makeToken(out, match('=') ? TokenType::MinusEqual : TokenType::Minus);
         break;
     case '*':
-        makeToken(out, match('=') ? TokenType::StarEqual : TokenType::Star, 1);
+        makeToken(out, match('=') ? TokenType::StarEqual : TokenType::Star);
         break;
     case '/':
         if (match('/')) {
             skipLineComment();
         } else {
-            makeToken(out, match('=') ? TokenType::SlashEqual : TokenType::Slash, 1);
+            makeToken(out, match('=') ? TokenType::SlashEqual : TokenType::Slash);
         }
         break;
     case '%':
-        makeToken(out, TokenType::Percent, 1);
+        makeToken(out, TokenType::Percent);
         break;
     case '=':
-        makeToken(out, match('=') ? TokenType::EqualEqual : TokenType::Equal, 1);
+        makeToken(out, match('=') ? TokenType::EqualEqual : TokenType::Equal);
         break;
     case '!':
-        makeToken(out, match('=') ? TokenType::BangEqual : TokenType::Bang, 1);
+        makeToken(out, match('=') ? TokenType::BangEqual : TokenType::Bang);
         break;
     case '<':
-        makeToken(out, match('=') ? TokenType::LessEqual : TokenType::Less, 1);
+        makeToken(out, match('=') ? TokenType::LessEqual : TokenType::Less);
         break;
     case '>':
-        makeToken(out, match('=') ? TokenType::GreaterEqual : TokenType::Greater, 1);
+        makeToken(out, match('=') ? TokenType::GreaterEqual : TokenType::Greater);
         break;
     case '&':
-        makeToken(out, match('&') ? TokenType::And : TokenType::Unknown, 1);
+        makeToken(out, match('&') ? TokenType::And : TokenType::Unknown);
         break;
     case '|':
-        makeToken(out, match('|') ? TokenType::Or : TokenType::Unknown, 1);
+        makeToken(out, match('|') ? TokenType::Or : TokenType::Unknown);
         break;
     case '"':
         stringLiteral(out);
@@ -123,13 +123,14 @@ void Lexer::scanToken(std::vector<Token>& out)
         } else if (std::isalpha(static_cast<unsigned char>(c)) || c == '_') {
             identifier(out);
         } else {
-            makeToken(out, TokenType::Unknown, 1);
+            makeToken(out, TokenType::Unknown);
         }
     }
 }
 
-Token Lexer::makeToken(std::vector<Token>& out, TokenType type, int length)
+Token Lexer::makeToken(std::vector<Token>& out, TokenType type)
 {
+    const int length = _current - _start;
     Token token;
     token.type = type;
     token.lexeme = _source.substr(_start, static_cast<size_t>(length));
@@ -241,6 +242,9 @@ Token Lexer::identifier(std::vector<Token>& out)
 
 Token Lexer::stringLiteral(std::vector<Token>& out)
 {
+    const int startLine = _line;
+    const int startColumn = _column;
+    Token escapeError;
     std::string value;
     value.reserve(16);
 
@@ -248,7 +252,13 @@ Token Lexer::stringLiteral(std::vector<Token>& out)
         char c = peek();
 
         if (c == '\\') {
-            // Escape sequence
+            const int escapeLine = _line;
+            const int escapeColumn = _column + 1;
+            auto reportEscape = [&](const char* message) {
+                if (escapeError.type == TokenType::Unknown) {
+                    escapeError = {TokenType::InvalidStringEscape, message, escapeLine, escapeColumn};
+                }
+            };
             advance();  // consume '\'
             if (isAtEnd()) break;
             char esc = peek();
@@ -268,22 +278,13 @@ Token Lexer::stringLiteral(std::vector<Token>& out)
             case 'x': {
                 // \xHH — exactly two hex digits required
                 advance();
-                if (isAtEnd() ||
-                    !std::isxdigit(static_cast<unsigned char>(peek()))) {
-                    // Malformed: drop the 'x', keep raw chars
-                    value += 'x';
+                if (!std::isxdigit(static_cast<unsigned char>(peek())) ||
+                    !std::isxdigit(static_cast<unsigned char>(peekNext()))) {
+                    reportEscape("Hexadecimal string escape requires two digits");
                     break;
                 }
-                int hi = peek();
-                advance();
-                if (isAtEnd() ||
-                    !std::isxdigit(static_cast<unsigned char>(peek()))) {
-                    // Only one hex digit — keep as-is
-                    value += static_cast<char>(hi);
-                    break;
-                }
-                int lo = peek();
-                advance();
+                const int hi = advance();
+                const int lo = advance();
                 auto hexVal = [](int d) -> int {
                     if (d >= '0' && d <= '9') return d - '0';
                     if (d >= 'a' && d <= 'f') return 10 + (d - 'a');
@@ -293,40 +294,42 @@ Token Lexer::stringLiteral(std::vector<Token>& out)
                 break;
             }
             default:
-                // Unknown escape: keep the character literally
-                value += esc;
+                reportEscape("Unknown string escape");
                 advance();
                 break;
             }
             continue;
         }
 
+        value += advance();
         if (c == '\n') {
             // Unescaped newline inside a string literal — keep as-is in the
             // value but advance the line counter so subsequent error
             // messages have correct locations.
-            value += '\n';
             _line++;
             _column = 0;
-        } else {
-            value += c;
         }
-        advance();
     }
 
     if (isAtEnd()) {
         // Unterminated string — emit Unknown token covering the span we read
-        return makeToken(out, TokenType::Unknown, _current - _start);
+        Token unknown{TokenType::Unknown, _source.substr(_start, _current - _start), startLine, startColumn};
+        out.push_back(unknown);
+        return unknown;
     }
 
     // Consume closing '"'
     advance();
+    if (escapeError.type == TokenType::InvalidStringEscape) {
+        out.push_back(escapeError);
+        return escapeError;
+    }
 
     Token token;
     token.type = TokenType::StringLiteral;
     token.lexeme = std::move(value);
-    token.line = _line;
-    token.column = _column - static_cast<int>(token.lexeme.length()) - 2 + 1;
+    token.line = startLine;
+    token.column = startColumn;
     out.push_back(token);
     return token;
 }

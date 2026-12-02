@@ -17,7 +17,7 @@ public:
 
 private:
     void scanToken(std::vector<Token>& out);
-    Token makeToken(std::vector<Token>& out, TokenType type, int length);
+    Token makeToken(std::vector<Token>& out, TokenType type);
     TokenType identifierType(const std::string& lexeme);
     void skipLineComment();
     char advance();
